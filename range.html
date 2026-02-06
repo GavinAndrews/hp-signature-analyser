@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HP Signature Analyzer - Address Range Calculator</title>
+    <meta name="description" content="Calculate HP signature codes for address ranges">
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .btn-toggle { transition: all 0.2s ease; }
+        .btn-toggle.active { background-color: #3b82f6; color: white; }
+        .signature-display { font-family: 'Courier New', monospace; font-size: 2rem; letter-spacing: 0.2em; }
+        .loading-spinner { border: 4px solid rgba(59, 130, 246, 0.3); border-radius: 50%; border-top: 4px solid #3b82f6; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        /* Custom Range Slider Styles */
+        .range-container {
+            position: relative;
+            height: 80px;
+            margin: 30px 0 20px 0;
+            padding: 0 15px;
+        }
+        
+        .range-track {
+            position: absolute;
+            top: 50%;
+            left: 15px;
+            right: 15px;
+            height: 6px;
+            background: #e5e7eb;
+            border-radius: 3px;
+            transform: translateY(-50%);
+        }
+        
+        .range-selected {
+            position: absolute;
+            height: 6px;
+            background: #3b82f6;
+            border-radius: 3px;
+            top: 50%;
+            left: 15px;
+            transform: translateY(-50%);
+            width: calc(100% - 30px);
+        }
+        
+        .range-handle {
+            position: absolute;
+            top: 50%;
+            width: 24px;
+            height: 24px;
+            background: white;
+            border: 2px solid #3b82f6;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            cursor: pointer;
+            z-index: 2;
+            transition: all 0.1s ease;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        .range-handle:hover {
+            width: 28px;
+            height: 28px;
+            box-shadow: 0 3px 6px rgba(0,0,0,0.15);
+        }
+        
+        .range-handle.active {
+            width: 28px;
+            height: 28px;
+            background: #3b82f6;
+            border-color: #1d4ed8;
+        }
+        
+        .range-handle-start::after {
+            content: '◀';
+            position: absolute;
+            top: 50%;
+            right: 2px;
+            transform: translateY(-50%);
+            font-size: 10px;
+            color: #3b82f6;
+        }
+        
+        .range-handle-end::after {
+            content: '▶';
+            position: absolute;
+            top: 50%;
+            left: 2px;
+            transform: translateY(-50%);
+            font-size: 10px;
+            color: #3b82f6;
+        }
+        
+        .range-handle.active::after {
+            color: white;
+        }
+        
+        .range-label {
+            position: absolute;
+            top: -25px;
+            transform: translateX(-50%);
+            font-size: 12px;
+            font-weight: 600;
+            color: #3b82f6;
+            white-space: nowrap;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 2px 6px;
+            border-radius: 4px;
+            border: 1px solid #d1d5db;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+            min-width: 50px;
+            text-align: center;
+            z-index: 3;
+            pointer-events: none;
+        }
+
+        /* Add a little arrow pointing to the handle */
+        .range-label::after {
+            content: '';
+            position: absolute;
+            bottom: -5px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 0;
+            border-left: 5px solid transparent;
+            border-right: 5px solid transparent;
+            border-top: 5px solid #d1d5db;
+        }
+
+        .range-label::before {
+            content: '';
+            position: absolute;
+            bottom: -4px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 0;
+            border-left: 5px solid transparent;
+            border-right: 5px solid transparent;
+            border-top: 5px solid rgba(255, 255, 255, 0.95);
+            z-index: 1;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div class="container mx-auto px-4 py-8 max-w-6xl">
+        <!-- Navigation -->
+        <nav class="mb-8 flex justify-between items-center">
+            <div>
+                <h1 class="text-3xl font-bold text-gray-800">
+                    <i class="fas fa-microchip text-blue-600 mr-2"></i>
+                    HP Signature Analyzer
+                </h1>
+                <p class="text-gray-600">Vintage Microprocessor Debugging Tools</p>
+            </div>
+            <div class="flex space-x-4">
+                <a href="index.html" class="px-4 py-2 bg-gray-200 text-gray-700 hover:bg-gray-300 rounded-lg font-medium">
+                    <i class="fas fa-list-ol mr-1"></i>Address Lines
+                </a>
+                <a href="range.html" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-medium">
+                    <i class="fas fa-sliders-h mr-1"></i>Address Range
+                </a>
+            </div>
+        </nav>
+
+        <!-- Main Content -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Controls -->
+            <div class="lg:col-span-2">
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <!-- Address Range -->
+                    <div class="mb-8">
+                        <h2 class="text-xl font-semibold text-gray-800 mb-4">Address Range</h2>
+                        
+                        <!-- Range Display -->
+                        <div class="mb-6 bg-gray-100 rounded-lg p-4 border-2 border-blue-200">
+                            <div class="mb-4">
+                                <div class="flex justify-between mb-4">
+                                    <span class="text-lg font-bold text-gray-800">
+                                        0x<span id="range-start-hex">0000</span> - 0x<span id="range-end-hex">FFFF</span>
+                                    </span>
+                                    <span class="text-sm text-gray-500 self-end">
+                                        Decimal: <span id="range-start-dec">0</span> - <span id="range-end-dec">65535</span>
+                                    </span>
+                                </div>
+                                
+                                <!-- Custom Range Slider -->
+                                <div class="range-container">
+                                    <div class="range-track"></div>
+                                    <div id="range-selected" class="range-selected"></div>
+                                    <div id="range-handle-start" class="range-handle range-handle-start">
+                                        <span class="range-label">0x0000</span>
+                                    </div>
+                                    <div id="range-handle-end" class="range-handle range-handle-end">
+                                        <span class="range-label">0xFFFF</span>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- Hex Inputs -->
+                            <div class="grid grid-cols-3 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Start (hex)</label>
+                                    <input type="text" id="start-hex" value="0000" maxlength="4" 
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-center"
+                                           oninput="updateFromStartHex(this.value)">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">End (hex)</label>
+                                    <input type="text" id="end-hex" value="FFFF" maxlength="4" 
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-center"
+                                           oninput="updateFromEndHex(this.value)">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Mask (hex)</label>
+                                    <input type="text" id="mask-hex" value="FFFF" maxlength="4" 
+                                           class="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-center"
+                                           oninput="updateMask(this.value)">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Active Level -->
+                        <div class="mb-6">
+                            <h3 class="text-sm font-medium text-gray-700 mb-3">Active Level</h3>
+                            <div class="flex space-x-6">
+                                <label class="flex items-center">
+                                    <input type="radio" name="active-level" id="active-low" checked 
+                                           class="h-4 w-4 text-blue-600" onchange="setActiveLow(true)">
+                                    <span class="ml-2">Active LOW (range = 0)</span>
+                                </label>
+                                <label class="flex items-center">
+                                    <input type="radio" name="active-level" id="active-high" 
+                                           class="h-4 w-4 text-blue-600" onchange="setActiveLow(false)">
+                                    <span class="ml-2">Active HIGH (range = 1)</span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Timing Controls -->
+                    <div class="grid grid-cols-3 gap-4 mb-6">
+                        <!-- START Edge -->
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">START Edge</label>
+                            <div class="flex rounded-lg overflow-hidden border border-gray-300">
+                                <button id="range-start-rising" class="btn-toggle flex-1 py-2 text-center active" onclick="setRangeStartRising(true)">
+                                    <i class="fas fa-arrow-up"></i>
+                                </button>
+                                <button id="range-start-falling" class="btn-toggle flex-1 py-2 text-center" onclick="setRangeStartRising(false)">
+                                    <i class="fas fa-arrow-down"></i>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- STOP Edge -->
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">STOP Edge</label>
+                            <div class="flex rounded-lg overflow-hidden border border-gray-300">
+                                <button id="range-stop-rising" class="btn-toggle flex-1 py-2 text-center active" onclick="setRangeStopRising(true)">
+                                    <i class="fas fa-arrow-up"></i>
+                                </button>
+                                <button id="range-stop-falling" class="btn-toggle flex-1 py-2 text-center" onclick="setRangeStopRising(false)">
+                                    <i class="fas fa-arrow-down"></i>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- CLOCK Edge -->
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">CLOCK Edge</label>
+                            <div class="flex rounded-lg overflow-hidden border border-gray-300">
+                                <button id="range-clock-rising" class="btn-toggle flex-1 py-2 text-center active" onclick="setRangeClockRising(true)">
+                                    <i class="fas fa-arrow-up"></i>
+                                </button>
+                                <button id="range-clock-falling" class="btn-toggle flex-1 py-2 text-center" onclick="setRangeClockRising(false)">
+                                    <i class="fas fa-arrow-down"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sidebar -->
+            <div class="lg:col-span-1">
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <!-- Clock Type -->
+                    <div class="mb-6">
+                        <h3 class="text-lg font-medium text-gray-900 mb-3">Clock Type</h3>
+                        <div class="space-y-2">
+                            <label class="flex items-center">
+                                <input type="radio" name="range-clock-type" id="range-single-clock" checked 
+                                       class="h-4 w-4 text-blue-600" onchange="setRangeSingleClock(true)">
+                                <span class="ml-2">Single Clock (Z80, 8080)</span>
+                            </label>
+                            <label class="flex items-center">
+                                <input type="radio" name="range-clock-type" id="range-double-clock" 
+                                       class="h-4 w-4 text-blue-600" onchange="setRangeSingleClock(false)">
+                                <span class="ml-2">Double Clock (6502)</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Presets -->
+                    <div class="mb-6">
+                        <h3 class="text-lg font-medium text-gray-900 mb-3">Range Presets</h3>
+                        <div class="space-y-2">
+                            <button onclick="setRangePreset(0, 65535)" class="w-full text-left p-2 rounded border border-gray-200 hover:border-blue-300 hover:bg-blue-50">
+                                <div class="font-medium">Full 64K</div>
+                                <div class="text-xs text-gray-600">0000-FFFF (entire space)</div>
+                            </button>
+                            <button onclick="setRangePreset(0, 32767)" class="w-full text-left p-2 rounded border border-gray-200 hover:border-blue-300 hover:bg-blue-50">
+                                <div class="font-medium">Low 32K RAM</div>
+                                <div class="text-xs text-gray-600">0000-7FFF (typical RAM)</div>
+                            </button>
+                            <button onclick="setRangePreset(32768, 65535)" class="w-full text-left p-2 rounded border border-gray-200 hover:border-blue-300 hover:bg-blue-50">
+                                <div class="font-medium">High 32K ROM</div>
+                                <div class="text-xs text-gray-600">8000-FFFF (typical ROM)</div>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Result -->
+                    <div class="mt-6 pt-6 border-t border-gray-200">
+                        <h3 class="text-lg font-medium text-gray-900 mb-3">Signature</h3>
+                        <div class="text-center">
+                            <div id="signature-display" class="signature-display font-bold text-blue-600 mb-2">
+                                ----
+                            </div>
+                            <div id="loading-range" class="hidden">
+                                <div class="loading-spinner h-8 w-8 mx-auto mb-2"></div>
+                                <span class="text-sm text-gray-500">Calculating...</span>
+                            </div>
+                            <button id="copy-signature-btn" class="mt-4 w-full px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium">
+                                <i class="fas fa-copy mr-1"></i>Copy Signature
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ALL JAVASCRIPT IN ONE FILE -->
+    <script>
+        // ========== STATE ==========
+        let rangeState = {
+            start: 0,
+            end: 65535,
+            mask: 0xFFFF,
+            activeLow: true,
+            singleClock: true,
+            startRising: true,
+            stopRising: true,
+            clockRising: true,
+            isCalculating: false,
+            dragging: null // 'start' or 'end' when dragging
+        };
+
+        // ========== HP SIGNATURE CLASS ==========
+        class HPSignature {
+            constructor() {
+                this._lfsr = 0;
+                this._count = 0;
+                this.encoding = "0123456789ACFHPU";
+                this.reset();
+            }
+
+            reset() {
+                this._lfsr = 0;
+                this._count = 0;
+            }
+
+            next(bit = 0) {
+                const sum = ((this._lfsr >> 6) ^ (this._lfsr >> 8) ^ 
+                            (this._lfsr >> 11) ^ (this._lfsr >> 15)) & 0x01;
+                const newBit = (sum ^ bit) & 0x01;
+                this._lfsr = ((this._lfsr << 1) & 0xffff) | newBit;
+                this._count++;
+            }
+
+            encode(value) {
+                return this.encoding[value];
+            }
+
+            toString() {
+                const n1 = (this._lfsr >> 12) & 0x000F;
+                const n2 = (this._lfsr >> 8) & 0x000F;
+                const n3 = (this._lfsr >> 4) & 0x000F;
+                const n4 = this._lfsr & 0x000F;
+                return this.encode(n1) + this.encode(n2) + 
+                       this.encode(n3) + this.encode(n4);
+            }
+        }
+
+        // ========== RANGE SIGNATURE CALCULATION ==========
+        function getAnswer(rangeStart, rangeEnd, activeLow, useSingleClock, startRising, stopRising, clockRising, mask) {
+            const sig = new HPSignature();
+
+            let start, end;
+            if (!startRising && !stopRising) {
+                start = 0xFFFF;
+                end = 0x20000;
+            } else if (!startRising && stopRising) {
+                start = 0xFFFF;
+                end = 0x18000;
+            } else if (startRising && !stopRising) {
+                start = 0x7FFF;
+                end = 0x10000;
+            } else {
+                start = 0x7FFF;
+                end = 0x18000;
+            }
+
+            let oldStartBit = null;
+            let oldStopBit = null;
+            let currentState = 0;
+
+            for (let addr = start; addr <= end; addr++) {
+                const startBit = (addr & 0x8000) === 0x8000;
+                if (oldStartBit === null) oldStartBit = startBit;
+                const stopBit = (addr & 0x8000) === 0x8000;
+                if (oldStopBit === null) oldStopBit = stopBit;
+
+                const negativeStartTransition = oldStartBit && !startBit;
+                const positiveStartTransition = !oldStartBit && startBit;
+                const negativeStopTransition = oldStopBit && !stopBit;
+                const positiveStopTransition = !oldStopBit && stopBit;
+
+                let bitValue;
+                const addr2 = addr & mask;
+                
+                if (addr2 >= rangeStart && addr2 <= rangeEnd) {
+                    bitValue = activeLow ? 0 : 1;
+                } else {
+                    bitValue = activeLow ? 1 : 0;
+                }
+
+                let newState = currentState;
+
+                if (((positiveStartTransition && startRising) ||
+                    (negativeStartTransition && !startRising)) &&
+                    currentState === 0) {
+                    sig.reset();
+                    sig.next(bitValue);
+                    if (!useSingleClock) {
+                        sig.next(bitValue);
+                    }
+                    newState = 1;
+                } else if (((positiveStopTransition && stopRising) ||
+                          (negativeStopTransition && !stopRising)) &&
+                         currentState === 1) {
+                    newState = 0;
+                } else {
+                    sig.next(bitValue);
+                    if (!useSingleClock) {
+                        sig.next(bitValue);
+                    }
+                }
+
+                currentState = newState;
+                oldStartBit = startBit;
+                oldStopBit = stopBit;
+            }
+
+            return sig.toString();
+        }
+
+        // ========== UI CONTROLS ==========
+        function updateToggleButton(buttonId, isActive) {
+            const button = document.getElementById(buttonId);
+            button.classList.toggle('active', isActive);
+            button.classList.toggle('bg-blue-600', isActive);
+            button.classList.toggle('text-white', isActive);
+            button.classList.toggle('bg-gray-100', !isActive);
+        }
+
+        function setRangeStartRising(isRising) {
+            rangeState.startRising = isRising;
+            updateToggleButton('range-start-rising', isRising);
+            updateToggleButton('range-start-falling', !isRising);
+            calculateRangeSignature();
+        }
+
+        function setRangeStopRising(isRising) {
+            rangeState.stopRising = isRising;
+            updateToggleButton('range-stop-rising', isRising);
+            updateToggleButton('range-stop-falling', !isRising);
+            calculateRangeSignature();
+        }
+
+        function setRangeClockRising(isRising) {
+            rangeState.clockRising = isRising;
+            updateToggleButton('range-clock-rising', isRising);
+            updateToggleButton('range-clock-falling', !isRising);
+            calculateRangeSignature();
+        }
+
+        function setRangeSingleClock(isSingle) {
+            rangeState.singleClock = isSingle;
+            calculateRangeSignature();
+        }
+
+        function setActiveLow(isLow) {
+            rangeState.activeLow = isLow;
+            calculateRangeSignature();
+        }
+
+        // ========== RANGE CONTROLS ==========
+        function updateFromStartHex(hex) {
+            const val = parseInt(hex, 16);
+            if (!isNaN(val) && val >= 0 && val <= 65535) {
+                rangeState.start = val;
+                if (rangeState.start > rangeState.end) {
+                    rangeState.end = rangeState.start;
+                    document.getElementById('end-hex').value = rangeState.end.toString(16).padStart(4, '0').toUpperCase();
+                }
+                updateRangeDisplay();
+                calculateRangeSignature();
+            }
+        }
+
+        function updateFromEndHex(hex) {
+            const val = parseInt(hex, 16);
+            if (!isNaN(val) && val >= 0 && val <= 65535) {
+                rangeState.end = val;
+                if (rangeState.end < rangeState.start) {
+                    rangeState.start = rangeState.end;
+                    document.getElementById('start-hex').value = rangeState.start.toString(16).padStart(4, '0').toUpperCase();
+                }
+                updateRangeDisplay();
+                calculateRangeSignature();
+            }
+        }
+
+        function updateMask(hex) {
+            const val = parseInt(hex, 16);
+            if (!isNaN(val) && val >= 0 && val <= 65535) {
+                rangeState.mask = val;
+                calculateRangeSignature();
+            }
+        }
+
+        function setRangePreset(start, end) {
+            rangeState.start = start;
+            rangeState.end = end;
+            document.getElementById('start-hex').value = start.toString(16).padStart(4, '0').toUpperCase();
+            document.getElementById('end-hex').value = end.toString(16).padStart(4, '0').toUpperCase();
+            updateRangeDisplay();
+            calculateRangeSignature();
+        }
+
+        function updateRangeDisplay() {
+            const startPercent = (rangeState.start / 65535) * 100;
+            const endPercent = (rangeState.end / 65535) * 100;
+            
+            // Update selected range
+            const selectedRange = document.getElementById('range-selected');
+            selectedRange.style.left = startPercent + '%';
+            selectedRange.style.width = (endPercent - startPercent) + '%';
+            
+            // Update handles
+            const startHandle = document.getElementById('range-handle-start');
+            const endHandle = document.getElementById('range-handle-end');
+            
+            startHandle.style.left = startPercent + '%';
+            endHandle.style.left = endPercent + '%';
+            
+            // Update labels
+            const startLabel = startHandle.querySelector('.range-label');
+            const endLabel = endHandle.querySelector('.range-label');
+            
+            startLabel.textContent = '0x' + rangeState.start.toString(16).padStart(4, '0').toUpperCase();
+            endLabel.textContent = '0x' + rangeState.end.toString(16).padStart(4, '0').toUpperCase();
+            
+            // Adjust label positioning for edges to stay within container
+            // For start label at very left edge
+            if (startPercent < 5) {
+                startLabel.style.transform = 'translateX(0)';
+                startLabel.style.left = '0';
+                startLabel.style.textAlign = 'left';
+            } 
+            // For start label at very right edge (when range is very small)
+            else if (startPercent > 95) {
+                startLabel.style.transform = 'translateX(-100%)';
+                startLabel.style.left = '100%';
+                startLabel.style.textAlign = 'right';
+            }
+            // Normal positioning
+            else {
+                startLabel.style.transform = 'translateX(-50%)';
+                startLabel.style.left = '';
+                startLabel.style.textAlign = 'center';
+            }
+            
+            // For end label at very right edge
+            if (endPercent > 95) {
+                endLabel.style.transform = 'translateX(-100%)';
+                endLabel.style.left = '100%';
+                endLabel.style.textAlign = 'right';
+            }
+            // For end label at very left edge (when range is very small)
+            else if (endPercent < 5) {
+                endLabel.style.transform = 'translateX(0)';
+                endLabel.style.left = '0';
+                endLabel.style.textAlign = 'left';
+            }
+            // Normal positioning
+            else {
+                endLabel.style.transform = 'translateX(-50%)';
+                endLabel.style.left = '';
+                endLabel.style.textAlign = 'center';
+            }
+            
+            // Update text displays
+            document.getElementById('range-start-hex').textContent = rangeState.start.toString(16).padStart(4, '0').toUpperCase();
+            document.getElementById('range-end-hex').textContent = rangeState.end.toString(16).padStart(4, '0').toUpperCase();
+            document.getElementById('range-start-dec').textContent = rangeState.start;
+            document.getElementById('range-end-dec').textContent = rangeState.end;
+        }
+
+        // ========== DRAGGING FUNCTIONALITY ==========
+        function startDragging(handle) {
+            rangeState.dragging = handle;
+            document.getElementById('range-handle-' + handle).classList.add('active');
+            document.addEventListener('mousemove', handleDrag);
+            document.addEventListener('mouseup', stopDragging);
+            document.addEventListener('touchmove', handleDrag);
+            document.addEventListener('touchend', stopDragging);
+        }
+
+        function handleDrag(e) {
+            if (!rangeState.dragging) return;
+            
+            e.preventDefault();
+            const container = document.querySelector('.range-container');
+            const rect = container.getBoundingClientRect();
+            
+            // Get X position
+            let clientX;
+            if (e.type.includes('touch')) {
+                clientX = e.touches[0].clientX;
+            } else {
+                clientX = e.clientX;
+            }
+            
+            // Calculate percentage (clamped to container bounds)
+            let percent = ((clientX - rect.left) / rect.width) * 100;
+            percent = Math.max(0, Math.min(100, percent));
+            
+            // Convert to value
+            const value = Math.round((percent / 100) * 65535);
+            
+            // Update the appropriate handle
+            if (rangeState.dragging === 'start') {
+                if (value <= rangeState.end) {
+                    rangeState.start = value;
+                    document.getElementById('start-hex').value = value.toString(16).padStart(4, '0').toUpperCase();
+                }
+            } else {
+                if (value >= rangeState.start) {
+                    rangeState.end = value;
+                    document.getElementById('end-hex').value = value.toString(16).padStart(4, '0').toUpperCase();
+                }
+            }
+            
+            updateRangeDisplay();
+            calculateRangeSignature();
+        }
+
+        function stopDragging() {
+            if (rangeState.dragging) {
+                document.getElementById('range-handle-' + rangeState.dragging).classList.remove('active');
+                rangeState.dragging = null;
+                document.removeEventListener('mousemove', handleDrag);
+                document.removeEventListener('mouseup', stopDragging);
+                document.removeEventListener('touchmove', handleDrag);
+                document.removeEventListener('touchend', stopDragging);
+            }
+        }
+
+        // ========== CALCULATION ==========
+        async function calculateRangeSignature() {
+            if (rangeState.isCalculating) return;
+            
+            rangeState.isCalculating = true;
+            document.getElementById('loading-range').classList.remove('hidden');
+            
+            // Debounce calculation
+            await new Promise(resolve => setTimeout(resolve, 50));
+            
+            const signature = getAnswer(
+                rangeState.start,
+                rangeState.end,
+                rangeState.activeLow,
+                rangeState.singleClock,
+                rangeState.startRising,
+                rangeState.stopRising,
+                rangeState.clockRising,
+                rangeState.mask
+            );
+            
+            document.getElementById('signature-display').textContent = signature;
+            document.getElementById('loading-range').classList.add('hidden');
+            rangeState.isCalculating = false;
+        }
+
+        // ========== UTILITIES ==========
+        document.getElementById('copy-signature-btn').addEventListener('click', function() {
+            const signature = document.getElementById('signature-display').textContent;
+            navigator.clipboard.writeText(signature)
+                .then(() => {
+                    const btn = this;
+                    const originalText = btn.innerHTML;
+                    btn.innerHTML = '<i class="fas fa-check mr-1"></i>Copied!';
+                    btn.classList.add('bg-green-700');
+                    setTimeout(() => {
+                        btn.innerHTML = originalText;
+                        btn.classList.remove('bg-green-700');
+                    }, 2000);
+                });
+        });
+
+        // ========== INITIALIZATION ==========
+        window.addEventListener('DOMContentLoaded', () => {
+            // Setup toggle buttons
+            updateToggleButton('range-start-rising', true);
+            updateToggleButton('range-stop-rising', true);
+            updateToggleButton('range-clock-rising', true);
+            
+            // Setup draggable handles
+            const startHandle = document.getElementById('range-handle-start');
+            const endHandle = document.getElementById('range-handle-end');
+            
+            startHandle.addEventListener('mousedown', () => startDragging('start'));
+            startHandle.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                startDragging('start');
+            });
+            
+            endHandle.addEventListener('mousedown', () => startDragging('end'));
+            endHandle.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                startDragging('end');
+            });
+            
+            // Initial display and calculation
+            updateRangeDisplay();
+            calculateRangeSignature();
+            
+            // Prevent text selection while dragging
+            document.addEventListener('selectstart', (e) => {
+                if (rangeState.dragging) {
+                    e.preventDefault();
+                }
+            });
+        });
+    </script>
+</body>
+</html>
